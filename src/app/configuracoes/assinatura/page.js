@@ -1,3 +1,4 @@
+
 "use client"
 
 import { useEffect, useState } from "react"
@@ -25,11 +26,27 @@ export default function MinhasAssinaturasPage() {
     carregarDados()
   }, [])
 
+  function montarTime(timeBanco) {
+    if (!timeBanco) return null
+
+    return {
+      id: timeBanco.timeId ?? timeBanco.id ?? null,
+      timeId: timeBanco.timeId ?? timeBanco.id ?? null,
+      nome: timeBanco.nomePopular || timeBanco.nome || "",
+      nomePopular: timeBanco.nomePopular || timeBanco.nome || "",
+      escudo: timeBanco.escudo || null,
+      slug: timeBanco.slug || ""
+    }
+  }
+
   async function carregarDados() {
     try {
       const respostaSessao = await api.get("/auth/sessao")
 
-      if (!respostaSessao.data?.autenticado || !respostaSessao.data?.usuario) {
+      if (
+        !respostaSessao.data?.autenticado ||
+        !respostaSessao.data?.usuario
+      ) {
         router.push("/configuracoes")
         return
       }
@@ -37,35 +54,31 @@ export default function MinhasAssinaturasPage() {
       const usuarioAtual = respostaSessao.data.usuario
       setUsuario(usuarioAtual)
 
-      const chaveTime = `futlance_time_torcedor_${usuarioAtual.id}`
-      const timeSalvo = localStorage.getItem(chaveTime)
-
-      if (timeSalvo) {
-        try {
-          setTime(JSON.parse(timeSalvo))
-        } catch {
-          localStorage.removeItem(chaveTime)
-        }
-      }
-
       const respostaAssinaturas = await api.get("/assinatura")
 
       if (respostaAssinaturas.data?.sucesso) {
         const lista = respostaAssinaturas.data.assinaturas || []
+
         setAssinaturas(lista)
 
-        if (!timeSalvo && lista[0]?.time) {
-          setTime({
-            id: lista[0].time.timeId,
-            nome: lista[0].time.nomePopular || lista[0].time.nome || "",
-            escudo: lista[0].time.escudo || null,
-            slug: lista[0].time.slug || ""
-          })
+        // Prioriza a assinatura pendente, depois ativa e por último qualquer outra.
+        const assinaturaPrincipal =
+          lista.find(assinatura => assinatura.status === "PENDENTE") ||
+          lista.find(assinatura => assinatura.status === "ATIVA") ||
+          lista[0]
+
+        if (assinaturaPrincipal?.time) {
+          setTime(montarTime(assinaturaPrincipal.time))
+        } else {
+          setTime(null)
         }
       }
     } catch (error) {
       console.error(
-        t("configuracoesAssinatura.erroCarregarLog", "Erro ao carregar assinaturas:"),
+        t(
+          "configuracoesAssinatura.erroCarregarLog",
+          "Erro ao carregar assinaturas:"
+        ),
         error
       )
 
@@ -86,6 +99,29 @@ export default function MinhasAssinaturasPage() {
   }
 
   function abrirAssinatura() {
+    const pendente = assinaturas.find(
+      assinatura => assinatura.status === "PENDENTE"
+    )
+
+    if (pendente) {
+      abrirRetomada(pendente)
+      return
+    }
+
+    const ativa = assinaturas.find(
+      assinatura => assinatura.status === "ATIVA"
+    )
+
+    if (ativa) {
+      alert(
+        t(
+          "configuracoesAssinatura.jaPossuiAtiva",
+          "Você já possui uma assinatura ativa."
+        )
+      )
+      return
+    }
+
     if (!time) {
       setModalEscolherTime(true)
       return
@@ -96,27 +132,34 @@ export default function MinhasAssinaturasPage() {
   }
 
   function selecionarTime(timeSelecionado) {
-    const timeAtual = {
-      timeId: timeSelecionado.timeId ?? timeSelecionado.id ?? null,
-      nome: timeSelecionado.nomePopular || timeSelecionado.nome || "",
-      escudo: timeSelecionado.escudo || null,
-      slug: timeSelecionado.slug || ""
-    }
+    const timeAtual = montarTime(timeSelecionado)
 
     setTime(timeAtual)
+    setModalEscolherTime(false)
 
-    if (usuario?.id) {
-      try {
-        localStorage.setItem(
-          `futlance_time_torcedor_${usuario.id}`,
-          JSON.stringify(timeAtual)
-        )
-      } catch (error) {
-        console.error("Erro ao salvar o time selecionado:", error)
-      }
+    const pendente = assinaturas.find(
+      assinatura => assinatura.status === "PENDENTE"
+    )
+
+    if (pendente) {
+      abrirRetomada(pendente)
+      return
     }
 
-    setModalEscolherTime(false)
+    const ativa = assinaturas.find(
+      assinatura => assinatura.status === "ATIVA"
+    )
+
+    if (ativa) {
+      alert(
+        t(
+          "configuracoesAssinatura.jaPossuiAtiva",
+          "Você já possui uma assinatura ativa."
+        )
+      )
+      return
+    }
+
     setAssinaturaPendente(null)
     setModalAssinatura(true)
   }
@@ -125,7 +168,10 @@ export default function MinhasAssinaturasPage() {
     try {
       const resposta = await api.post("/assinatura", dados)
 
-      if (!resposta.data?.sucesso || !resposta.data?.assinatura?.id) {
+      if (
+        !resposta.data?.sucesso ||
+        !resposta.data?.assinatura?.id
+      ) {
         throw new Error(
           resposta.data?.mensagem ||
           t(
@@ -138,7 +184,10 @@ export default function MinhasAssinaturasPage() {
       return resposta.data
     } catch (error) {
       console.error(
-        t("configuracoesAssinatura.erroIniciarLog", "Erro ao iniciar assinatura:"),
+        t(
+          "configuracoesAssinatura.erroIniciarLog",
+          "Erro ao iniciar assinatura:"
+        ),
         error
       )
 
@@ -155,11 +204,14 @@ export default function MinhasAssinaturasPage() {
 
   async function retomarAssinatura(assinaturaId) {
     try {
-      const resposta = await api.post(`/assinatura/${assinaturaId}/retomar`)
+      const resposta = await api.post(
+        `/assinatura/${assinaturaId}/retomar`
+      )
 
       if (!resposta.data?.sucesso) {
         throw new Error(
-          resposta.data?.mensagem || "Não foi possível retomar o pagamento."
+          resposta.data?.mensagem ||
+          "Não foi possível retomar o pagamento."
         )
       }
 
@@ -178,14 +230,11 @@ export default function MinhasAssinaturasPage() {
   function abrirRetomada(assinatura) {
     setAssinaturaPendente(assinatura)
 
-    setTime({
-      id: assinatura.time?.timeId,
-      timeId: assinatura.time?.timeId,
-      nome: assinatura.time?.nomePopular || assinatura.time?.nome || "",
-      nomePopular: assinatura.time?.nomePopular || assinatura.time?.nome || "",
-      escudo: assinatura.time?.escudo || null,
-      slug: assinatura.time?.slug || ""
-    })
+    const timeAssinatura = montarTime(assinatura.time)
+
+    if (timeAssinatura) {
+      setTime(timeAssinatura)
+    }
 
     setModalAssinatura(true)
   }
@@ -207,7 +256,9 @@ export default function MinhasAssinaturasPage() {
     try {
       setCancelandoId(assinaturaId)
 
-      const resposta = await api.post(`/assinatura/${assinaturaId}/cancelar`)
+      const resposta = await api.post(
+        `/assinatura/${assinaturaId}/cancelar`
+      )
 
       if (!resposta.data?.sucesso) {
         throw new Error(
@@ -274,6 +325,7 @@ export default function MinhasAssinaturasPage() {
     if (status === "NENHUM") {
       return "bg-gray-500/15 text-gray-400 border-gray-500/30"
     }
+
     if (status === "ATIVA") {
       return "bg-green-500/15 text-green-400 border-green-500/30"
     }
@@ -291,15 +343,7 @@ export default function MinhasAssinaturasPage() {
 
   function obterTimeAssinatura(assinatura) {
     if (assinatura?.time) {
-      return {
-        id: assinatura.time.timeId,
-        nome:
-          assinatura.time.nomePopular ||
-          assinatura.time.nome ||
-          t("configuracoesAssinatura.meuTime", "Meu time"),
-        escudo: assinatura.time.escudo || null,
-        slug: assinatura.time.slug || ""
-      }
+      return montarTime(assinatura.time)
     }
 
     return time
@@ -309,7 +353,10 @@ export default function MinhasAssinaturasPage() {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[#0b0b0b] text-white">
         <div className="text-gray-400">
-          {t("configuracoesAssinatura.carregando", "Carregando suas assinaturas...")}
+          {t(
+            "configuracoesAssinatura.carregando",
+            "Carregando suas assinaturas..."
+          )}
         </div>
       </main>
     )
@@ -337,7 +384,10 @@ export default function MinhasAssinaturasPage() {
             >
               <path d="m15 18-6-6 6-6" />
             </svg>
-            {t("configuracoesAssinatura.voltar", "Voltar ao menu de configurações")}
+            {t(
+              "configuracoesAssinatura.voltar",
+              "Voltar ao menu de configurações"
+            )}
           </button>
         </div>
       </header>
@@ -345,7 +395,10 @@ export default function MinhasAssinaturasPage() {
       <section className="mx-auto max-w-5xl px-4 py-8">
         <div className="mb-8">
           <h2 className="text-2xl font-bold sm:text-3xl">
-            {t("configuracoesAssinatura.titulo", "Minhas assinaturas")}
+            {t(
+              "configuracoesAssinatura.titulo",
+              "Minhas assinaturas"
+            )}
           </h2>
           <p className="mt-2 text-gray-400">
             {t(
@@ -386,10 +439,17 @@ export default function MinhasAssinaturasPage() {
                 )}
                 <div className="text-left">
                   <p className="text-xs text-gray-500">
-                    {t("configuracoesAssinatura.seuTime", "Seu time")}
+                    {t(
+                      "configuracoesAssinatura.seuTime",
+                      "Seu time"
+                    )}
                   </p>
                   <p className="font-semibold">
-                    {time.nome || t("configuracoesAssinatura.timeSelecionado", "Time selecionado")}
+                    {time.nome ||
+                      t(
+                        "configuracoesAssinatura.timeSelecionado",
+                        "Time selecionado"
+                      )}
                   </p>
                 </div>
               </div>
@@ -410,10 +470,12 @@ export default function MinhasAssinaturasPage() {
           <div className="space-y-5">
             {assinaturas.map(assinatura => {
               const timeAssinatura = obterTimeAssinatura(assinatura)
-              const cancelamentoSolicitado = Boolean(assinatura.canceladaEm)
+              const cancelamentoSolicitado = Boolean(
+                assinatura.canceladaEm
+              )
 
               const podeCancelar =
-                assinatura.status === "ATIVA"  &&
+                assinatura.status === "ATIVA" &&
                 assinatura.formaPagamento === "cartao" &&
                 !cancelamentoSolicitado
 
@@ -433,15 +495,26 @@ export default function MinhasAssinaturasPage() {
                       )}
                       <div>
                         <p className="text-xs text-gray-500">
-                          {t("configuracoesAssinatura.assistente", "Assistente do Torcedor")}
+                          {t(
+                            "configuracoesAssinatura.assistente",
+                            "Assistente do Torcedor"
+                          )}
                         </p>
                         <h3 className="text-xl font-bold">
-                          {timeAssinatura?.nome || t("configuracoesAssinatura.meuTime", "Meu time")}
+                          {timeAssinatura?.nome ||
+                            t(
+                              "configuracoesAssinatura.meuTime",
+                              "Meu time"
+                            )}
                         </h3>
                       </div>
                     </div>
 
-                    <span className={`w-fit rounded-full border px-3 py-1.5 text-sm font-medium ${classeStatus(assinatura.status)}`}>
+                    <span
+                      className={`w-fit rounded-full border px-3 py-1.5 text-sm font-medium ${classeStatus(
+                        assinatura.status
+                      )}`}
+                    >
                       {formatarStatus(assinatura.status)}
                     </span>
                   </div>
@@ -451,19 +524,29 @@ export default function MinhasAssinaturasPage() {
                       <p className="text-xs text-gray-500">
                         {t("configuracoesAssinatura.plano", "Plano")}
                       </p>
-                      <p className="mt-1 font-semibold">{assinatura.plano || "-"}</p>
-                    </div>
-
-                    <div className="rounded-xl bg-black/20 p-4">
-                      <p className="text-xs text-gray-500">
-                        {t("configuracoesAssinatura.pagamento", "Pagamento")}
+                      <p className="mt-1 font-semibold">
+                        {assinatura.plano || "-"}
                       </p>
-                      <p className="mt-1 font-semibold">{assinatura.formaPagamento || "-"}</p>
                     </div>
 
                     <div className="rounded-xl bg-black/20 p-4">
                       <p className="text-xs text-gray-500">
-                        {t("configuracoesAssinatura.whatsapp", "WhatsApp")}
+                        {t(
+                          "configuracoesAssinatura.pagamento",
+                          "Pagamento"
+                        )}
+                      </p>
+                      <p className="mt-1 font-semibold">
+                        {assinatura.formaPagamento || "-"}
+                      </p>
+                    </div>
+
+                    <div className="rounded-xl bg-black/20 p-4">
+                      <p className="text-xs text-gray-500">
+                        {t(
+                          "configuracoesAssinatura.whatsapp",
+                          "WhatsApp"
+                        )}
                       </p>
                       <p className="mt-1 font-semibold">
                         {assinatura.whatsapp || usuario?.whatsapp || "-"}
@@ -472,21 +555,34 @@ export default function MinhasAssinaturasPage() {
 
                     <div className="rounded-xl bg-black/20 p-4">
                       <p className="text-xs text-gray-500">
-                        {t("configuracoesAssinatura.inicioPlano", "Início")}
+                        {t(
+                          "configuracoesAssinatura.inicioPlano",
+                          "Início"
+                        )}
                       </p>
-                      <p className="mt-1 font-semibold">{formatarData(assinatura.inicioEm)}</p>
+                      <p className="mt-1 font-semibold">
+                        {formatarData(assinatura.inicioEm)}
+                      </p>
                     </div>
 
                     <div className="rounded-xl bg-black/20 p-4">
                       <p className="text-xs text-gray-500">
-                        {t("configuracoesAssinatura.validade", "Validade")}
+                        {t(
+                          "configuracoesAssinatura.validade",
+                          "Validade"
+                        )}
                       </p>
-                      <p className="mt-1 font-semibold">{formatarData(assinatura.fimEm)}</p>
+                      <p className="mt-1 font-semibold">
+                        {formatarData(assinatura.fimEm)}
+                      </p>
                     </div>
 
                     <div className="rounded-xl bg-black/20 p-4">
                       <p className="text-xs text-gray-500">
-                        {t("configuracoesAssinatura.idioma", "Idioma")}
+                        {t(
+                          "configuracoesAssinatura.idioma",
+                          "Idioma"
+                        )}
                       </p>
                       <p className="mt-1 font-semibold uppercase">
                         {assinatura.idioma || usuario?.idioma || "-"}
@@ -495,57 +591,68 @@ export default function MinhasAssinaturasPage() {
                   </div>
 
                   {assinatura.status === "PENDENTE" && (
-                    <div className="mt-6 rounded-xl border border-yellow-500/20 bg-yellow-500/5 p-4 ">
+                    <div className="mt-6 rounded-xl border border-yellow-500/20 bg-yellow-500/5 p-4">
                       <p className="text-sm text-yellow-300">
                         Seu pagamento ainda não foi concluído. Você pode continuar o processo de pagamento para ativar sua assinatura.
                       </p>
                       <button
                         type="button"
                         onClick={() => abrirRetomada(assinatura)}
-                        className="mt-4 w-full rounded-xl bg-orange-500 px-5 py-3 font-semibold text-white transition hover:bg-orange-600 mr-3 mb-3 sm:w-auto"
+                        className="mt-4 mb-3 w-full rounded-xl bg-orange-500 px-5 py-3 font-semibold text-white transition hover:bg-orange-600 sm:w-auto"
                       >
                         Continuar pagamento
                       </button>
-
                     </div>
                   )}
 
-                  {assinatura.status === "ATIVA" && !cancelamentoSolicitado && (
-                    <div className="mt-6 rounded-xl border border-green-500/20 bg-green-500/5 p-4">
-                      <p className="text-sm text-green-300">
-                        {t(
-                          "configuracoesAssinatura.assinaturaAtiva",
-                          "Sua assinatura está ativa. O Assistente do Torcedor poderá enviar as notificações relacionadas ao seu time."
-                        )}
-                      </p>
-                    </div>
-                  )}
-
-                  {cancelamentoSolicitado && assinatura.status === "ATIVA" && (
-                    <div className="mt-6 rounded-xl border border-yellow-500/20 bg-yellow-500/5 p-4">
-                      <p className="text-sm text-yellow-300">
-                        {t(
-                          "configuracoesAssinatura.cancelamentoProgramado",
-                          "A renovação foi cancelada. Você continuará tendo acesso ao Assistente do Torcedor até o final do período pago."
-                        )}
-                      </p>
-                      {assinatura.fimEm && (
-                        <p className="mt-2 text-sm text-yellow-200/70">
-                          {t("configuracoesAssinatura.acessoAte", "Seu acesso permanece ativo até")}{" "}
-                          <strong>{formatarData(assinatura.fimEm)}</strong>.
+                  {assinatura.status === "ATIVA" &&
+                    !cancelamentoSolicitado && (
+                      <div className="mt-6 rounded-xl border border-green-500/20 bg-green-500/5 p-4">
+                        <p className="text-sm text-green-300">
+                          {t(
+                            "configuracoesAssinatura.assinaturaAtiva",
+                            "Sua assinatura está ativa. O Assistente do Torcedor poderá enviar as notificações relacionadas ao seu time."
+                          )}
                         </p>
-                      )}
-                    </div>
-                  )}
+                      </div>
+                    )}
+
+                  {cancelamentoSolicitado &&
+                    assinatura.status === "ATIVA" && (
+                      <div className="mt-6 rounded-xl border border-yellow-500/20 bg-yellow-500/5 p-4">
+                        <p className="text-sm text-yellow-300">
+                          {t(
+                            "configuracoesAssinatura.cancelamentoProgramado",
+                            "A renovação foi cancelada. Você continuará tendo acesso ao Assistente do Torcedor até o final do período pago."
+                          )}
+                        </p>
+                        {assinatura.fimEm && (
+                          <p className="mt-2 text-sm text-yellow-200/70">
+                            {t(
+                              "configuracoesAssinatura.acessoAte",
+                              "Seu acesso permanece ativo até"
+                            )}{" "}
+                            <strong>
+                              {formatarData(assinatura.fimEm)}
+                            </strong>.
+                          </p>
+                        )}
+                      </div>
+                    )}
 
                   {podeCancelar && (
                     <div className="mt-6 flex justify-end">
                       <button
                         type="button"
-                        onClick={() => solicitarCancelamento(assinatura)}
+                        onClick={() =>
+                          solicitarCancelamento(assinatura)
+                        }
                         className="rounded-xl border border-red-500/30 px-5 py-2.5 font-medium text-red-400 transition hover:bg-red-500/10 hover:text-red-300"
                       >
-                        {t("configuracoesAssinatura.cancelar", "Cancelar assinatura")}
+                        {t(
+                          "configuracoesAssinatura.cancelar",
+                          "Cancelar assinatura"
+                        )}
                       </button>
                     </div>
                   )}
@@ -601,7 +708,10 @@ export default function MinhasAssinaturasPage() {
 
               <div>
                 <h3 className="text-lg font-bold">
-                  {t("configuracoesAssinatura.confirmarCancelamento", "Cancelar assinatura?")}
+                  {t(
+                    "configuracoesAssinatura.confirmarCancelamento",
+                    "Cancelar assinatura?"
+                  )}
                 </h3>
                 <p className="mt-2 text-sm text-gray-400">
                   {t(
@@ -611,8 +721,13 @@ export default function MinhasAssinaturasPage() {
                 </p>
                 {assinaturaCancelar.fimEm && (
                   <p className="mt-3 text-sm text-gray-300">
-                    {t("configuracoesAssinatura.acessoAte", "Seu acesso permanece ativo até")}{" "}
-                    <strong>{formatarData(assinaturaCancelar.fimEm)}</strong>.
+                    {t(
+                      "configuracoesAssinatura.acessoAte",
+                      "Seu acesso permanece ativo até"
+                    )}{" "}
+                    <strong>
+                      {formatarData(assinaturaCancelar.fimEm)}
+                    </strong>.
                   </p>
                 )}
               </div>
@@ -625,7 +740,10 @@ export default function MinhasAssinaturasPage() {
                 disabled={Boolean(cancelandoId)}
                 className="rounded-xl border border-white/10 px-5 py-2.5 text-gray-300 transition hover:bg-white/5 disabled:opacity-50"
               >
-                {t("configuracoesAssinatura.voltar", "Voltar")}
+                {t(
+                  "configuracoesAssinatura.voltar",
+                  "Voltar"
+                )}
               </button>
 
               <button
@@ -635,8 +753,14 @@ export default function MinhasAssinaturasPage() {
                 className="rounded-xl bg-red-500 px-5 py-2.5 font-semibold text-white transition hover:bg-red-600 disabled:opacity-50"
               >
                 {cancelandoId
-                  ? t("configuracoesAssinatura.cancelando", "Cancelando...")
-                  : t("configuracoesAssinatura.confirmarCancelar", "Sim, cancelar")}
+                  ? t(
+                    "configuracoesAssinatura.cancelando",
+                    "Cancelando..."
+                  )
+                  : t(
+                    "configuracoesAssinatura.confirmarCancelar",
+                    "Sim, cancelar"
+                  )}
               </button>
             </div>
           </div>

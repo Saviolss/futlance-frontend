@@ -1,3 +1,4 @@
+
 "use client"
 
 import { useEffect, useState } from "react"
@@ -31,7 +32,6 @@ export default function TimeTorcedor() {
   const [modalAssinatura, setModalAssinatura] = useState(false)
 
   const [criandoAssinatura, setCriandoAssinatura] = useState(false)
-  const [assinatura, setAssinatura] = useState(null)
 
   const nomeTimeExibicao = time?.nome
     ? time.nome.slice(0, 3).toUpperCase()
@@ -41,6 +41,62 @@ export default function TimeTorcedor() {
     setPortalPronto(true)
     carregarSessao()
   }, [])
+
+  function montarTime(timeBanco) {
+    if (!timeBanco) return null
+
+    const timeId =
+      timeBanco.timeId ??
+      timeBanco.id ??
+      timeBanco.time?.id ??
+      null
+
+    const nome =
+      timeBanco.nomePopular ||
+      timeBanco.nome ||
+      timeBanco.time?.nomePopular ||
+      timeBanco.time?.nome ||
+      ""
+
+    const slug =
+      timeBanco.slug ||
+      timeBanco.time?.slug ||
+      ""
+
+    const escudo =
+      timeBanco.escudo ||
+      timeBanco.time?.escudo ||
+      null
+
+    if (!nome || !slug) return null
+
+    return {
+      timeId,
+      id: timeId,
+      nome,
+      nomePopular: nome,
+      escudo,
+      slug
+    }
+  }
+
+  function obterAssinaturas(resposta) {
+    const dados = resposta?.data || resposta
+
+    if (Array.isArray(dados)) {
+      return dados
+    }
+
+    if (Array.isArray(dados?.assinaturas)) {
+      return dados.assinaturas
+    }
+
+    if (Array.isArray(dados?.data?.assinaturas)) {
+      return dados.data.assinaturas
+    }
+
+    return []
+  }
 
   async function carregarSessao() {
     try {
@@ -83,35 +139,56 @@ export default function TimeTorcedor() {
       return null
     }
 
+    // Primeiro verifica se existe time associado a uma assinatura.
+    try {
+      const resposta = await api.get("/assinatura")
+      const assinaturas = obterAssinaturas(resposta)
+
+      const assinaturaPrioritaria =
+        assinaturas.find((item) => item.status === "ATIVA") ||
+        assinaturas.find((item) => item.status === "PENDENTE") ||
+        assinaturas.find((item) => item.time) ||
+        null
+
+      const timeDaAssinatura = montarTime(
+        assinaturaPrioritaria?.time
+      )
+
+      if (timeDaAssinatura) {
+        setTime(timeDaAssinatura)
+        salvarTimeLocal(timeDaAssinatura, usuarioAtual)
+        return timeDaAssinatura
+      }
+    } catch (erro) {
+      if (erro?.response?.status !== 401) {
+        console.error(
+          "Erro ao buscar time da assinatura:",
+          erro
+        )
+      }
+    }
+
+    // Se não encontrou na API, verifica o time salvo localmente.
     try {
       const chave = `futlance_time_torcedor_${usuarioAtual.id}`
       const timeSalvo = localStorage.getItem(chave)
 
-      if (!timeSalvo) {
-        setTime(null)
-        return null
-      }
+      if (timeSalvo) {
+        const dados = montarTime(JSON.parse(timeSalvo))
 
-      const dados = JSON.parse(timeSalvo)
+        if (dados) {
+          setTime(dados)
+          return dados
+        }
 
-      if (!dados?.slug || !dados?.nome) {
         localStorage.removeItem(chave)
-        setTime(null)
-        return null
       }
-
-      setTime(dados)
-
-      return dados
     } catch (erro) {
-      console.error(
-        "Erro ao carregar time do torcedor:",
-        erro
-      )
-
-      setTime(null)
-      return null
+      console.error("Erro ao carregar time local:", erro)
     }
+
+    setTime(null)
+    return null
   }
 
   function abrirTime() {
@@ -123,12 +200,18 @@ export default function TimeTorcedor() {
       return
     }
 
-    if (!time) {
-      setModalEscolherTime(true)
+    if (time?.timeId || time?.id) {
+      router.push("/configuracoes")
       return
     }
 
-    router.push("/configuracoes")
+    carregarTime(usuario).then((timeAtual) => {
+      if (timeAtual?.timeId || timeAtual?.id) {
+        router.push("/configuracoes")
+      } else {
+        setModalEscolherTime(true)
+      }
+    })
   }
 
   function fecharLogin() {
@@ -139,11 +222,9 @@ export default function TimeTorcedor() {
     setModoLogin("cadastro")
   }
 
-  function loginRealizado(usuarioLogado) {
+  async function loginRealizado(usuarioLogado) {
     if (!usuarioLogado?.id) {
-      console.error(
-        "Usuário retornado pelo login é inválido."
-      )
+      console.error("Usuário retornado pelo login é inválido.")
       return
     }
 
@@ -151,19 +232,18 @@ export default function TimeTorcedor() {
     setUsuario(usuarioLogado)
     setModalLogin(false)
 
-    carregarTime(usuarioLogado).then((timeAtual) => {
-      if (!timeAtual) {
-        setModalEscolherTime(true)
-      }
-    })
+    const timeAtual = await carregarTime(usuarioLogado)
+
+    if (!timeAtual) {
+      setModalEscolherTime(true)
+    } else {
+      router.push("/configuracoes")
+    }
   }
 
   function cadastroRealizado(usuarioCadastrado) {
     if (!usuarioCadastrado?.usuarioId) {
-      console.error(
-        "Dados do cadastro inválidos:",
-        usuarioCadastrado
-      )
+      console.error("Dados do cadastro inválidos:", usuarioCadastrado)
       return
     }
 
@@ -182,9 +262,7 @@ export default function TimeTorcedor() {
       const usuarioConfirmado = resposta?.usuario || null
 
       if (!usuarioConfirmado?.id) {
-        console.error(
-          "Usuário confirmado não retornado pela API."
-        )
+        console.error("Usuário confirmado não retornado pela API.")
         return
       }
 
@@ -194,19 +272,16 @@ export default function TimeTorcedor() {
       setModalConfirmarEmail(false)
       setDadosCadastro(null)
 
-      const timeAtual =
-        await carregarTime(usuarioConfirmado)
+      const timeAtual = await carregarTime(usuarioConfirmado)
 
       if (!timeAtual) {
         setModalEscolherTime(true)
       } else {
         setTime(timeAtual)
+        router.push("/configuracoes")
       }
     } catch (erro) {
-      console.error(
-        "Erro após confirmação do e-mail:",
-        erro
-      )
+      console.error("Erro após confirmação do e-mail:", erro)
     }
   }
 
@@ -215,40 +290,23 @@ export default function TimeTorcedor() {
   }
 
   function timeEscolhido(timeSelecionado) {
-    if (!timeSelecionado?.slug) {
-      return
-    }
+    if (!timeSelecionado?.slug) return
 
-    salvarTimeLocal(timeSelecionado)
+    const dadosTime = montarTime(timeSelecionado)
 
-    const dadosTime = {
-      timeId:
-        timeSelecionado.timeId ??
-        timeSelecionado.id ??
-        null,
-      nome:
-        timeSelecionado.nomePopular ||
-        timeSelecionado.nome,
-      escudo:
-        timeSelecionado.escudo ||
-        null,
-      slug:
-        timeSelecionado.slug
-    }
+    if (!dadosTime) return
 
+    salvarTimeLocal(dadosTime)
     setTime(dadosTime)
     setModalEscolherTime(false)
     setModalAssistente(true)
   }
 
-  function salvarTimeLocal(timeSelecionado) {
-    if (!usuario?.id || !timeSelecionado) {
-      return
-    }
+  function salvarTimeLocal(timeSelecionado, usuarioAtual = usuario) {
+    if (!usuarioAtual?.id || !timeSelecionado) return
 
     try {
-      const chave =
-        `futlance_time_torcedor_${usuario.id}`
+      const chave = `futlance_time_torcedor_${usuarioAtual.id}`
 
       const dadosTime = {
         timeId:
@@ -258,22 +316,13 @@ export default function TimeTorcedor() {
         nome:
           timeSelecionado.nomePopular ||
           timeSelecionado.nome,
-        escudo:
-          timeSelecionado.escudo ||
-          null,
-        slug:
-          timeSelecionado.slug
+        escudo: timeSelecionado.escudo || null,
+        slug: timeSelecionado.slug
       }
 
-      localStorage.setItem(
-        chave,
-        JSON.stringify(dadosTime)
-      )
+      localStorage.setItem(chave, JSON.stringify(dadosTime))
     } catch (erro) {
-      console.error(
-        "Erro ao salvar time localmente:",
-        erro
-      )
+      console.error("Erro ao salvar time localmente:", erro)
     }
   }
 
@@ -291,57 +340,79 @@ export default function TimeTorcedor() {
   }
 
   function fecharAssinatura() {
-    if (criandoAssinatura) {
-      return
-    }
-
+    if (criandoAssinatura) return
     setModalAssinatura(false)
   }
 
-
   async function assinaturaContinuar(dados) {
-    if (criandoAssinatura) throw new Error("Já existe uma solicitação de pagamento em andamento.")
+    if (criandoAssinatura) {
+      throw new Error("Já existe uma solicitação de pagamento em andamento.")
+    }
 
     try {
       setCriandoAssinatura(true)
 
-      if (!dados?.telefone) throw new Error("Número de WhatsApp não informado.")
-      if (!dados?.idioma) throw new Error("Idioma da assinatura não informado.")
-      if (!dados?.pagamento) throw new Error("Forma de pagamento não informada.")
-      if (!time?.timeId && !time?.id) throw new Error("Não foi possível identificar o time selecionado.")
+      if (!dados?.telefone) {
+        throw new Error("Número de WhatsApp não informado.")
+      }
+
+      if (!dados?.idioma) {
+        throw new Error("Idioma da assinatura não informado.")
+      }
+
+      if (!dados?.pagamento) {
+        throw new Error("Forma de pagamento não informada.")
+      }
+
+      const timeId = time?.timeId ?? time?.id
+
+      if (!timeId) {
+        throw new Error("Não foi possível identificar o time selecionado.")
+      }
 
       const dadosAssinatura = {
         telefone: dados.telefone,
         idioma: dados.idioma,
         pagamento: dados.pagamento,
         time: {
-          id: time.timeId ?? time.id,
+          id: timeId,
           nome: time.nomePopular || time.nome || "",
           escudo: time.escudo || null,
           slug: time.slug || ""
         }
       }
 
-      const resposta = await api.post("/assinatura", dadosAssinatura)
+      const resposta = await api.post(
+        "/assinatura",
+        dadosAssinatura
+      )
 
       if (!resposta.data?.sucesso) {
-        throw new Error(resposta.data?.mensagem || "Não foi possível criar a assinatura.")
+        throw new Error(
+          resposta.data?.mensagem ||
+          "Não foi possível criar a assinatura."
+        )
       }
 
       if (!resposta.data?.assinatura?.id) {
-        throw new Error("A assinatura foi criada, mas o ID não foi retornado.")
+        throw new Error(
+          "A assinatura foi criada, mas o ID não foi retornado."
+        )
       }
 
-      setAssinatura(resposta.data.assinatura)
       return resposta.data
     } catch (erro) {
       console.error("Erro ao criar assinatura:", erro)
-      throw new Error(erro?.response?.data?.mensagem || erro?.message || "Não foi possível iniciar o pagamento.")
+
+      throw new Error(
+        erro?.response?.data?.mensagem ||
+        erro?.message ||
+        "Não foi possível iniciar o pagamento."
+      )
     } finally {
       setCriandoAssinatura(false)
     }
   }
-
 
   if (carregando) {
     return (
@@ -379,15 +450,16 @@ export default function TimeTorcedor() {
         type="button"
         onClick={abrirTime}
         className="group flex min-h-14 min-w-14 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-lg px-1 text-white transition-colors active:text-orange-400 md:min-h-16 md:min-w-16 md:hover:border-b-2"
-        aria-label={time?.nome ? `Meu time: ${time.nome}` : "Selecionar meu time"}
+        aria-label={
+          time?.nome
+            ? `Meu time: ${time.nome}`
+            : "Selecionar meu time"
+        }
       >
         {time?.escudo ? (
           <img
             src={time.escudo}
-            alt={
-              time?.nome ||
-              "Time do torcedor"
-            }
+            alt={time.nome || "Time do torcedor"}
             className="h-6 w-6 shrink-0 object-contain transition md:h-7 md:w-7 md:group-hover:scale-110"
           />
         ) : (
@@ -453,9 +525,7 @@ export default function TimeTorcedor() {
               ) : (
                 <button
                   type="button"
-                  onClick={() =>
-                    setModoLogin("login")
-                  }
+                  onClick={() => setModoLogin("login")}
                   className="text-sm text-zinc-400 transition hover:text-orange-400"
                 >
                   Já tem uma conta?{" "}
@@ -470,16 +540,15 @@ export default function TimeTorcedor() {
         document.body
       )}
 
-      {modalConfirmarEmail &&
-        dadosCadastro && (
-          <ModalConfirmarEmail
-            aberto={true}
-            usuarioId={dadosCadastro.usuarioId}
-            email={dadosCadastro.email}
-            onConfirmado={emailConfirmado}
-            onFechar={fecharConfirmarEmail}
-          />
-        )}
+      {modalConfirmarEmail && dadosCadastro && (
+        <ModalConfirmarEmail
+          aberto={true}
+          usuarioId={dadosCadastro.usuarioId}
+          email={dadosCadastro.email}
+          onConfirmado={emailConfirmado}
+          onFechar={fecharConfirmarEmail}
+        />
+      )}
 
       {modalEscolherTime && (
         <ModalEscolherTime

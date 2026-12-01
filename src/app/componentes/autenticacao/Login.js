@@ -18,6 +18,7 @@ export default function Login({
 
   const [email, setEmail] = useState("")
   const [senha, setSenha] = useState("")
+  const [mostrarSenha, setMostrarSenha] = useState(false)
   const [carregando, setCarregando] = useState(false)
   const [erro, setErro] = useState("")
   const [modalRecuperacao, setModalRecuperacao] = useState(false)
@@ -267,30 +268,71 @@ export default function Login({
               htmlFor="login-senha"
               className="mb-2 block text-sm text-zinc-300"
             >
-              {t(
-                "senha",
-                "Senha"
-              )}
+              {t("senha", "Senha")}
             </label>
 
-            <input
-              id="login-senha"
-              type="password"
-              value={senha}
-              onChange={(event) =>
-                setSenha(
-                  event.target.value
-                )
-              }
-              autoComplete="current-password"
-              placeholder={t(
-                "digiteSuaSenha",
-                "Digite sua senha"
-              )}
-              disabled={carregando}
-              maxLength={128}
-              className="w-full min-w-0 rounded-lg border border-white/10 bg-black/30 px-3 py-3 text-base text-white outline-none transition placeholder:text-zinc-600 focus:border-orange-500 disabled:opacity-50 sm:px-4"
-            />
+            <div className="relative">
+              <input
+                id="login-senha"
+                type={mostrarSenha ? "text" : "password"}
+                value={senha}
+                onChange={(event) => setSenha(event.target.value)}
+                autoComplete="current-password"
+                placeholder={t("digiteSuaSenha", "Digite sua senha")}
+                disabled={carregando}
+                maxLength={128}
+                className="w-full min-w-0 rounded-lg border border-white/10 bg-black/30 px-3 py-3 pr-12 text-base text-white outline-none transition placeholder:text-zinc-600 focus:border-orange-500 disabled:opacity-50 sm:px-4 sm:pr-12"
+              />
+
+              <button
+                type="button"
+                onClick={() => setMostrarSenha((visivel) => !visivel)}
+                disabled={carregando}
+                aria-label={
+                  mostrarSenha
+                    ? t("ocultarSenha", "Ocultar senha")
+                    : t("mostrarSenha", "Mostrar senha")
+                }
+                aria-pressed={mostrarSenha}
+                className="absolute inset-y-0 right-0 flex w-12 items-center justify-center text-zinc-400 transition hover:text-orange-400 disabled:opacity-50"
+              >
+                {mostrarSenha ? (
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="22"
+                    height="22"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M3 3l18 18" />
+                    <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" />
+                    <path d="M9.9 5.2A10.8 10.8 0 0 1 12 5c5 0 9 4.5 10 7-0.4 1-1.2 2.2-2.3 3.3" />
+                    <path d="M6.2 6.2C3.8 7.7 2.4 10 2 12c1 2.5 5 7 10 7 1.5 0 2.9-.4 4.1-1.1" />
+                  </svg>
+                ) : (
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="22"
+                    height="22"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                )}
+              </button>
+            </div>
           </div>
 
           <div className="flex justify-end">
