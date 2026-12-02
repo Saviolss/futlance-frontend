@@ -1,6 +1,7 @@
 "use client"
 
 import { useTranslation } from "react-i18next"
+import { getZonaClassificacao } from "./classificacao"
 
 /* ===========================
    Skeleton
@@ -31,16 +32,15 @@ export default function RenderTabela({ dados = [], titulo = "" }) {
 
   const loading = !dados || dados.length === 0
 
-  const getZona = (posicao) => {
-    if (!posicao) return ""
-
-    if (posicao <= 4) return "border-l-4 border-sky-500"
-    if (posicao === 5) return "border-l-4 border-green-500"
-    if (posicao <= 11) return "border-l-4 border-amber-400"
-    if (posicao >= 17) return "border-l-4 border-red-500"
-
-    return ""
-  }
+  const legendas = [...new Map(
+    (dados || [])
+      .filter((time) => typeof time.faixa_classificacao === "string" && time.faixa_classificacao.trim())
+      .map((time, index) => {
+        const faixa = time.faixa_classificacao.trim()
+        const chave = faixa.toLowerCase()
+        return [chave, { faixa, posicao: time.posicao || index + 1 }]
+      })
+  ).values()]
 
   return (
     <section className="w-full mx-auto px-6 md:w-3/4">
@@ -74,13 +74,14 @@ export default function RenderTabela({ dados = [], titulo = "" }) {
                 : dados.map((time, index) => {
                   const posicao = time.posicao || index + 1
                   const saldo = Number(time.saldo_gols ?? 0)
+                  const zona = getZonaClassificacao(posicao, time.faixa_classificacao)
 
                   return (
                     <tr
                       key={time.time_id || time.nome || index}
-                      className={`border-t border-white/5 ${getZona(posicao)}`}
+                      className={`border-t border-white/5 ${zona.row}`}
                     >
-                      <td className="px-3 py-3 text-zinc-300">
+                      <td className={`px-3 py-3 font-semibold ${zona.text}`}>
                         {posicao}
                       </td>
 
@@ -143,6 +144,21 @@ export default function RenderTabela({ dados = [], titulo = "" }) {
           </table>
         </div>
       </div>
+
+      {legendas.length > 0 && (
+        <div className="mt-4 flex flex-wrap justify-center gap-x-6 gap-y-2">
+          {legendas.map(({ faixa, posicao }) => {
+            const zona = getZonaClassificacao(posicao, faixa)
+            const label = faixa.replace(/[_-]+/g, " ")
+
+            return (
+              <span key={faixa.toLowerCase()} className={`text-sm font-medium capitalize ${zona.text}`}>
+                {label}
+              </span>
+            )
+          })}
+        </div>
+      )}
     </section>
   )
 }

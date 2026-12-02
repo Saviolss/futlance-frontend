@@ -1,6 +1,7 @@
 "use client"
 
 import { useTranslation } from "react-i18next"
+import { getZonaClassificacao } from "./classificacao"
 
 export default function RenderGrupos({ dados = [] }) {
   const { t } = useTranslation()
@@ -38,9 +39,18 @@ export default function RenderGrupos({ dados = [] }) {
 
       <div className="flex flex-col gap-10">
 
-        {dados.map((grupo) => (
+        {dados.map((grupo) => {
+          const legendas = [...new Map(
+            grupo.times
+              .filter((time) => typeof time.faixa_classificacao === "string" && time.faixa_classificacao.trim())
+              .map((time, index) => {
+                const faixa = time.faixa_classificacao.trim()
+                return [faixa.toLowerCase(), { faixa, posicao: time.posicao || index + 1 }]
+              })
+          ).values()]
 
-          <section
+          return (
+            <section
             key={grupo.grupo}
             className="
               rounded-3xl
@@ -149,31 +159,33 @@ export default function RenderGrupos({ dados = [] }) {
 
                 <tbody>
 
-                  {grupo.times.map((time, index) => (
+                  {grupo.times.map((time, index) => {
+                    const posicao = time.posicao || index + 1
+                    const temFaixa = typeof time.faixa_classificacao === "string"
+                      && time.faixa_classificacao.trim()
+                    const zona = temFaixa
+                      ? getZonaClassificacao(posicao, time.faixa_classificacao)
+                      : { row: "", text: "text-orange-400" }
 
-                    <tr
-                      key={time.time_id}
-                      className="
-                        border-b
-                        border-white/5
-                        hover:bg-white/[0.03]
-                        transition-colors
-                      "
-                    >
+                    return (
+                      <tr
+                        key={time.time_id}
+                        className={`border-b border-white/5 hover:bg-white/[0.03] transition-colors ${zona.row}`}
+                      >
 
                       {/* POSIÇÃO */}
 
                       <td
-                        className="
+                        className={`
                           px-4
                           py-4
                           text-sm
                           md:text-base
                           font-bold
-                          text-orange-400
-                        "
+                          ${zona.text}
+                        `}
                       >
-                        {time.posicao || index + 1}
+                        {posicao}
                       </td>
 
                       {/* TIME */}
@@ -291,9 +303,9 @@ export default function RenderGrupos({ dados = [] }) {
                         {time.aproveitamento}%
                       </td>
 
-                    </tr>
-
-                  ))}
+                      </tr>
+                    )
+                  })}
 
                 </tbody>
 
@@ -301,9 +313,24 @@ export default function RenderGrupos({ dados = [] }) {
 
             </div>
 
+            {legendas.length > 0 && (
+              <div className="px-6 py-4 flex flex-wrap gap-x-6 gap-y-2 border-t border-white/5">
+                {legendas.map(({ faixa, posicao }) => {
+                  const zona = getZonaClassificacao(posicao, faixa)
+
+                  return (
+                    <span key={faixa.toLowerCase()} className={`text-sm font-medium capitalize ${zona.text}`}>
+                      {faixa.replace(/[_-]+/g, " ")}
+                    </span>
+                  )
+                })}
+              </div>
+            )}
+
           </section>
 
-        ))}
+          )
+        })}
 
       </div>
 
